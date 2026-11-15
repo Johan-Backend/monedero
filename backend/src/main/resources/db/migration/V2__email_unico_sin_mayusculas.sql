@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX ux_usuarios_email_lowe ON usuarios(lower(email));
