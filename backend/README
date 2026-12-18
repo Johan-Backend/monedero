@@ -1,0 +1,50 @@
+## Decisiones de arquitectura
+
+Al tratarse de un **MVP(Producto minimo viable)** enfocado en validar la logica principal de transacciones y balance, se priorizo la velocidad de desarrollo frente a una abstracción prematura:
+
+### D1 · Inyección directa de `UserService` (sin interfaz)
+
+**Estado:** Aceptada · dic 2026
+
+- **Decisión:** `auth` usa directamente `UserService`, sin una interfaz intermedia.
+
+- **Por qué:** hoy `UserService` solo tiene el método que usa `auth`, así que una interfaz
+  no ocultaría nada. La frontera se mantiene igual: `auth` solo usa métodos públicos con
+  tipos simples, nunca la entidad `User`.
+
+- **Cuándo revisarla:** cuando `UserService` tenga métodos para su propio controller que
+  otros módulos no deben usar. Entonces `user` expondrá una interfaz solo con lo que
+  necesitan los demás (por ejemplo, `UserRegistration`). También si aparece otra fuente
+  de usuarios. 
+
+### D2 · Errores con `ProblemDetail` (RFC 9457)
+
+**Estado:** Aceptada · dic 2026
+
+- **Decisión:** todas las respuestas de error siguen el estándar RFC 9457 (`application/problem+json`).
+
+- **Por qué:** es un formato estándar que cualquier cliente sabe leer, Spring lo soporta de forma nativa y así los errores de Spring (validación, 404...) y los del monedero tienen el mismo formato. Evita inventar un DTO de error propio.
+
+- **Cuándo revisarla:** si un cliente externo exige otro formato
+
+### D3 · Un único handler global que no conoce los módulos
+
+**Estado:** Aceptada · dic 2026
+
+- **Decisión:** un `GlobalExceptionHandler` en `shared` que extiende `ResponseEntityExceptionHandler`. Cada módulo define sus excepciones extendiendo `ErrorResponseException`, con su propio código HTTP.
+
+- **Por qué:** como cada excepción sabe su código, el handler no importa nada de los módulos. Añadir un módulo nuevo no obliga a tocarlo, y `shared` no depende de nadie.
+
+- **Cuándo revisarla:** si una excepción necesita un trato especial (por ejemplo, cabeceras como `Retry-After`): se le añade su propio `@ExceptionHandler`.
+
+### D4 · Creacion de la anotacion `MaxBytes`
+
+**Estado:** Aceptada · dic 2026
+
+- **Decisión:** la contraseña de `SignUpDto` se valida con una anotación propia, `@MaxBytes(72)`, que mide su longitud en bytes UTF-8.
+
+- **Por qué:** BCrypt solo admite 72 bytes, y `BCryptPasswordEncoder` lanza una `IllegalArgumentException` si se superan, que acababa en un 500. `@Size` no sirve porque cuenta caracteres, no bytes (`ñ` ocupa 2 bytes y un emoji 4). Con la anotación, el cliente recibe un 400 que indica qué campo falla.
+
+- **Alternativas descartadas:** `@Size(max = 72)`, porque no protege con caracteres de más de un byte; recortar la contraseña en silencio, porque dos contraseñas con los mismos 72 primeros bytes se darían por iguales.
+
+- **Cuándo revisarla:** si se cambia BCrypt por un algoritmo sin ese límite (por ejemplo, Argon2id). El límite de 72 bytes dejaría de ser necesario, pero se mantendría un máximo razonable para evitar contraseñas enormes que disparen el coste del hash.
